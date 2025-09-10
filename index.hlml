@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Translator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-300">
+    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8 w-full max-w-2xl flex flex-col gap-6">
+        <h1 class="text-3xl font-bold text-center text-indigo-600 dark:text-indigo-400">Live Translator</h1>
+        <p class="text-center text-gray-600 dark:text-gray-400">Speak and see the live translation.</p>
+
+        <!-- Language Selection -->
+        <div class="flex flex-col sm:flex-row gap-4">
+            <div class="flex-1">
+                <label for="sourceLanguage" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Source Language</label>
+                <select id="sourceLanguage" class="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700">
+                    <!-- Options will be populated by JavaScript -->
+                </select>
+            </div>
+            <div class="flex-1">
+                <label for="targetLanguage" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Target Language</label>
+                <select id="targetLanguage" class="w-full p-2.5 rounded-lg border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700">
+                    <!-- Options will be populated by JavaScript -->
+                </select>
+            </div>
+        </div>
+
+        <!-- Text Areas for recognized and translated text -->
+        <div class="flex flex-col gap-4">
+            <div>
+                <label for="recognizedText" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Recognized Text</label>
+                <textarea id="recognizedText" class="w-full h-32 p-4 rounded-lg border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700" readonly></textarea>
+            </div>
+            <div>
+                <label for="translatedText" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Translated Text</label>
+                <textarea id="translatedText" class="w-full h-32 p-4 rounded-lg border border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-gray-700" readonly></textarea>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex gap-4 mt-2">
+            <button id="startButton" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl transition-transform transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                Start Listening
+            </button>
+            <button id="speakButton" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-6 rounded-xl transition-transform transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500">
+                Speak Translated
+            </button>
+        </div>
+
+        <!-- Status Message Box -->
+        <div id="statusMessage" class="hidden text-center text-sm font-medium mt-4 p-3 rounded-xl"></div>
+    </div>
+
+    <script>
+        const sourceLanguageSelect = document.getElementById('sourceLanguage');
+        const targetLanguageSelect = document.getElementById('targetLanguage');
+        const recognizedTextarea = document.getElementById('recognizedText');
+        const translatedTextarea = document.getElementById('translatedText');
+        const startButton = document.getElementById('startButton');
+        const speakButton = document.getElementById('speakButton');
+        const statusMessage = document.getElementById('statusMessage');
+
+        // Check for Web Speech API support
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const SpeechSynthesis = window.speechSynthesis;
+
+        if (!SpeechRecognition) {
+            showMessage("Your browser does not support Speech Recognition. Please use Chrome or Edge.", 'error');
+            startButton.disabled = true;
+        }
+        if (!SpeechSynthesis) {
+            showMessage("Your browser does not support Text-to-Speech.", 'error');
+            speakButton.disabled = true;
+        }
+
+        let recognition = null;
+        let isListening = false;
+
+        const languages = {
+            'en-US': 'English',
+            'es-ES': 'Spanish',
+            'fr-FR': 'French',
+            'de-DE': 'German',
+            'ja-JP': 'Japanese',
+            'ko-KR': 'Korean',
+            'zh-CN': 'Chinese (Mandarin)',
+            'ru-RU': 'Russian',
+            'it-IT': 'Italian',
+            'pt-BR': 'Portuguese (Brazil)',
+        };
+
+        function populateLanguageSelects() {
+            for (const [code, name] of Object.entries(languages)) {
+                const sourceOption = document.createElement('option');
+                sourceOption.value = code;
+                sourceOption.textContent = name;
+                sourceLanguageSelect.appendChild(sourceOption);
+
+                const targetOption = document.createElement('option');
+                targetOption.value = code;
+                targetOption.textContent = name;
+                targetLanguageSelect.appendChild(targetOption);
+            }
+            // Set default languages
+            sourceLanguageSelect.value = 'en-US';
+            targetLanguageSelect.value = 'es-ES';
+        }
+
+        function showMessage(message, type) {
+            statusMessage.textContent = message;
+            statusMessage.classList.remove('hidden', 'bg-red-200', 'text-red-800', 'bg-green-200', 'text-green-800');
+            if (type === 'error') {
+                statusMessage.classList.add('bg-red-200', 'text-red-800');
+            } else {
+                statusMessage.classList.add('bg-green-200', 'text-green-800');
+            }
+        }
+
+        async function translateText(text, sourceLang, targetLang) {
+            showMessage("Translating...", 'info');
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            const systemPrompt = `You are a professional translator. Translate the following text from ${languages[sourceLang]} to ${languages[targetLang]}. Only provide the translated text, nothing else.`;
+            const userQuery = text;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                tools: [{ "google_search": {} }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API call failed with status: ${response.status}`);
+                }
+
+                const result = await response.json();
+                const translatedText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                if (translatedText) {
+                    translatedTextarea.value = translatedText;
+                    showMessage("Translation successful!", 'success');
+                } else {
+                    throw new Error("Could not get a valid translation from the API.");
+                }
+
+            } catch (error) {
+                console.error('Translation error:', error);
+                showMessage("Translation failed. Please try again.", 'error');
+            }
+        }
+
+        function startListening() {
+            if (isListening) {
+                recognition.stop();
+                return;
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.lang = sourceLanguageSelect.value;
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            recognition.onstart = () => {
+                isListening = true;
+                startButton.textContent = 'Stop Listening';
+                showMessage("Listening...", 'info');
+            };
+
+            recognition.onresult = (event) => {
+                const recognized = event.results[0][0].transcript;
+                recognizedTextarea.value = recognized;
+                translateText(recognized, sourceLanguageSelect.value, targetLanguageSelect.value);
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+                showMessage(`Speech recognition error: ${event.error}`, 'error');
+                isListening = false;
+                startButton.textContent = 'Start Listening';
+            };
+
+            recognition.onend = () => {
+                isListening = false;
+                startButton.textContent = 'Start Listening';
+            };
+
+            recognition.start();
+        }
+
+        function speakTranslatedText() {
+            const textToSpeak = translatedTextarea.value;
+            if (!textToSpeak) {
+                showMessage("No text to speak.", 'error');
+                return;
+            }
+
+            const utterance = new SpeechSynthesisUtterance(textToSpeak);
+            utterance.lang = targetLanguageSelect.value;
+            utterance.onend = () => {
+                showMessage("Speaking finished.", 'success');
+            };
+            utterance.onerror = (event) => {
+                console.error('Speech synthesis error:', event.error);
+                showMessage(`Speech synthesis error: ${event.error}`, 'error');
+            };
+            SpeechSynthesis.speak(utterance);
+        }
+
+        // Event Listeners
+        window.onload = populateLanguageSelects;
+        startButton.addEventListener('click', startListening);
+        speakButton.addEventListener('click', speakTranslatedText);
+    </script>
+</body>
+</html>
